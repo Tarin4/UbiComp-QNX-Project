@@ -1,0 +1,16 @@
+# Build and local IDE artifacts
+*.o
+*.obj
+*.exe
+*.so
+*.a
+*.elf
+*.vmdk
+*.vdi
+*.iso
+.metadata/
+output/
+build/
+.env
+*.pem
+*.key
