@@ -3,7 +3,7 @@
 SCSE 3143 — Real-Time Concurrency Programming with QNX RTOS.
 
 ## Project status
-Initial scaffolding only. Application topic, research sources, timing requirements and member assignments are pending team agreement.
+Application topic, research sources, timing requirements and member assignments are pending team agreement.
 
 ## Modules
 - `sensors/`: simulated sensors, filtering, timers and ring buffer.
@@ -14,4 +14,4 @@ Initial scaffolding only. Application topic, research sources, timing requiremen
 - `documentation/`: architecture, literature and measured results.
 
 ## Collaboration
-Each member should commit their own meaningful work on a feature branch and open a pull request for integration into main. Any authorized collaborator can integrate modules. Agree on shared interfaces before coding. Keep genuine timing results and disclose AI assistance in the report. This initial scaffold was prepared with ChatGPT.
+Each member develops their assigned module on a feature branch and submits a pull request for integration into `main`. Agree on shared interfaces before coding. Record actual test results and include the required AI usage declaration and author contribution matrix in the final report.
