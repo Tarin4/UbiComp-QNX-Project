@@ -1,14 +1,9 @@
 # UbiComp QNX Project
 
-SCSE 3143 — Real-Time Concurrency Programming with QNX RTOS.
+## Branch responsibilities
 
-## Project structure
+Sensor simulation, periodic timers, filtering, ring buffer, mutex synchronization, analytics, prediction and dashboard.
 
-| Folder | Description |
-| --- | --- |
-| `sensors/` | Sensor simulation and filtering |
-| `actuator/` | Actuator control and watchdog |
-| `security/` | IPC and security |
-| `analytics/` | Telemetry and analytics |
-| `tests/` | Concurrency and timing tests |
-| `documentation/` | Project documentation |
+Primary folders: `sensors/` and `analytics/`.
+
+Commit your own implementation and tests here. Open a pull request to `main` for integration.
