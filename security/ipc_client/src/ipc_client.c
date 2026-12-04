@@ -1,4 +1,5 @@
 
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -7,14 +8,7 @@
 #include <sys/dispatch.h>
 #include <sys/neutrino.h>
 
-#define SERVER_NAME "irrigation_broker"
-#define MSG_SENSOR_DATA 0x1001
-
-typedef struct {
-    uint16_t type;
-    uint16_t reserved;
-    int32_t soil_moisture;
-} sensor_msg_t;
+#include "../../../common/irrigation_ipc.h"
 
 int main(void)
 {

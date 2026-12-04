@@ -9,14 +9,7 @@
 #include <sys/neutrino.h>
 #include <sys/iomsg.h>
 
-#define SERVER_NAME "irrigation_broker"
-#define MSG_SENSOR_DATA 0x1001
-
-typedef struct {
-    uint16_t type;
-    uint16_t reserved;
-    int32_t soil_moisture;
-} sensor_msg_t;
+#include "../../../common/irrigation_ipc.h"
 
 typedef union {
     struct _pulse pulse;
@@ -113,3 +106,4 @@ int main(void)
 
     return EXIT_FAILURE;
 }
+
