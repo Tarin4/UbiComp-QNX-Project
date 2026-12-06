@@ -118,7 +118,7 @@ static int race_test(void) {
 }
 int main(int argc,char **argv) {
     if(argc>1 && !strcmp(argv[1],"--race-test")) return race_test();
-    token=getenv("IRRIGATION_AUTH_TOKEN");
+    token=getenv("IRRIGATION_SENSOR_TOKEN");
     if(token && (!*token || strlen(token)>=AUTH_TOKEN_SIZE)) { fprintf(stderr,"Invalid token length\n"); return 1; }
     srand((unsigned)time(NULL));
     sigset_t signals; sigemptyset(&signals); sigaddset(&signals,SIGUSR1); sigaddset(&signals,SIGINT); sigaddset(&signals,SIGTERM);
@@ -156,3 +156,4 @@ int main(int argc,char **argv) {
     if(coid>=0) name_close(coid);
     return 0;
 }
+

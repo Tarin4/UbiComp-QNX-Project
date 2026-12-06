@@ -73,9 +73,9 @@ static void dashboard(Reading r,double now,int live){
 int main(int argc,char **argv){
  int live=argc>1&&!strcmp(argv[1],"--ipc");
  if(argc>1&&!live&&strcmp(argv[1],"--simulate")){fprintf(stderr,"Usage: %s [--simulate|--ipc]\n",argv[0]);return EXIT_FAILURE;}
- const char *token=getenv("IRRIGATION_AUTH_TOKEN");
+ const char *token=getenv("IRRIGATION_ANALYTICS_TOKEN");
 #ifdef __QNXNTO__
- if(live&&(!token||!*token||strlen(token)>=AUTH_TOKEN_SIZE)){fputs("Set a valid IRRIGATION_AUTH_TOKEN first.\n",stderr);return EXIT_FAILURE;}
+ if(live&&(!token||!*token||strlen(token)>=AUTH_TOKEN_SIZE)){fputs("Set a valid IRRIGATION_ANALYTICS_TOKEN first.\n",stderr);return EXIT_FAILURE;}
 #else
  (void)token;if(live){fputs("IPC requires QNX.\n",stderr);return EXIT_FAILURE;}
 #endif
@@ -102,3 +102,4 @@ int main(int argc,char **argv){
 #endif
  return EXIT_SUCCESS;
 }
+
