@@ -15,15 +15,18 @@
 
 #define NS_MS UINT64_C(1000000)
 #define DEADLINE_MS 10.0
-#define WATCHDOG_NS (200 * NS_MS)
+#define WATCHDOG_NS ((uint64_t)SENSOR_STALE_MS * NS_MS)
+
 static pthread_mutex_t pump_mutex;
 static pthread_cond_t state_changed = PTHREAD_COND_INITIALIZER;
 static atomic_bool running = true;
 static bool connected_mode, inherit;
 static const char *token;
+
 static struct {
     int32_t moisture, water, pump, emergency;
     uint64_t heartbeat;
+    uint64_t last_sample_id;
     unsigned generation;
     bool valid;
 } state = { .pump = PUMP_OFF, .emergency = EMERGENCY_ACTIVE };
@@ -33,9 +36,11 @@ static uint64_t now_ns(void) {
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) abort();
     return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + ts.tv_nsec;
 }
+
 static void check(int rc, const char *what) {
     if (rc) { fprintf(stderr, "%s: %s\n", what, strerror(rc)); exit(EXIT_FAILURE); }
 }
+
 static void busy_ms(unsigned ms) {
     /* CPU time rather than wall time: preemption does not finish the work. */
     struct timespec ts;
@@ -47,19 +52,32 @@ static void busy_ms(unsigned ms) {
         elapsed = (uint64_t)ts.tv_sec * UINT64_C(1000000000) + ts.tv_nsec - start;
     } while (elapsed < ms * NS_MS);
 }
+
 static bool stale(uint64_t t) {
-    return !state.valid || t - state.heartbeat > WATCHDOG_NS;
+    return !state.valid || (t >= state.heartbeat && (t - state.heartbeat) > WATCHDOG_NS);
 }
-static void publish_input(int32_t moisture, int32_t water) {
+
+static bool publish_input(int32_t moisture, int32_t water, uint64_t sample_id, uint64_t sample_ns) {
+    uint64_t now = now_ns();
+    if (sample_id == 0) return false;
+    if (sample_ns > 0 && now > sample_ns && (now - sample_ns) > WATCHDOG_NS) return false;
+
+    bool accepted = false;
     pthread_mutex_lock(&pump_mutex);
-    state.moisture = moisture;
-    state.water = water;
-    state.heartbeat = now_ns();
-    state.valid = true;
-    ++state.generation;
-    pthread_cond_signal(&state_changed);
+    if (!state.valid || sample_id != state.last_sample_id) {
+        state.moisture = moisture;
+        state.water = water;
+        state.last_sample_id = sample_id;
+        state.heartbeat = (sample_ns > 0 && sample_ns <= now) ? sample_ns : now;
+        state.valid = true;
+        ++state.generation;
+        pthread_cond_signal(&state_changed);
+        accepted = true;
+    }
     pthread_mutex_unlock(&pump_mutex);
+    return accepted;
 }
+
 static void *controller(void *arg) {
     (void)arg;
     unsigned samples = 0, misses = 0;
@@ -70,7 +88,8 @@ static void *controller(void *arg) {
         pthread_mutex_lock(&pump_mutex);
         uint64_t acquired = now_ns();
         if (stale(acquired) || state.water < 10) {
-            state.pump = PUMP_OFF; state.emergency = EMERGENCY_ACTIVE;
+            state.pump = PUMP_OFF;
+            state.emergency = EMERGENCY_ACTIVE;
         } else {
             state.emergency = EMERGENCY_NORMAL;
             if (state.moisture < 30) state.pump = PUMP_ON;
@@ -92,6 +111,7 @@ static void *controller(void *arg) {
     printf("[SUMMARY] samples=%u misses=%u max_observed_response_ms=%.3f\n", samples, misses, worst);
     return NULL;
 }
+
 static void *watchdog(void *arg) {
     (void)arg;
     bool reported = false;
@@ -100,22 +120,25 @@ static void *watchdog(void *arg) {
         pthread_mutex_lock(&pump_mutex);
         bool lost = stale(now_ns());
         if (lost) {
-            state.pump = PUMP_OFF; state.emergency = EMERGENCY_ACTIVE;
+            state.pump = PUMP_OFF;
+            state.emergency = EMERGENCY_ACTIVE;
             ++state.generation;
             pthread_cond_signal(&state_changed);
         }
         pthread_mutex_unlock(&pump_mutex);
-        if (lost && !reported) puts("[WATCHDOG] Input stale: pump forced OFF");
+        if (lost && !reported) puts("[WATCHDOG] Input stale (>2500 ms): pump forced OFF");
         if (!lost && reported) puts("[WATCHDOG] Fresh input restored");
         reported = lost;
     }
     return NULL;
 }
+
 static void *medium_load(void *arg) {
     (void)arg;
     while (atomic_load(&running)) { usleep(35000); busy_ms(25); }
     return NULL;
 }
+
 static void *low_logger(void *arg) {
     (void)arg;
     while (atomic_load(&running)) {
@@ -126,25 +149,34 @@ static void *low_logger(void *arg) {
     }
     return NULL;
 }
+
 static int timed_send(int coid, const void *msg, size_t len, void *reply, size_t rlen) {
     uint64_t timeout = 80 * NS_MS;
     if (TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY,
                      NULL, &timeout, NULL) == -1) return -1;
     return MsgSend(coid, msg, len, reply, rlen);
 }
+
 static void *input_worker(void *arg) {
     (void)arg;
     unsigned cycle = 0;
+    uint64_t sim_sample_id = 0;
+    uint64_t last_logged_stale_id = 0;
     uint32_t sequence = 1;
     int coid = -1;
     while (atomic_load(&running)) {
         usleep(50000);
         if (!connected_mode) {
             ++cycle;
-            /* Omit input for 350 ms to exercise the independent watchdog. */
-            unsigned phase = cycle % 40;
-            if (phase >= 20 && phase <= 26) continue;
-            publish_input(phase < 10 ? 24 : 68, phase >= 10 && phase < 15 ? 8 : 75);
+            /* Simulate 1 s sensor period (every 20 cycles) and a 2800 ms outage (cycles 40..95) */
+            unsigned phase = cycle % 120;
+            if (phase >= 40 && phase <= 95) continue;
+            if (phase % 20 == 1) {
+                ++sim_sample_id;
+                int32_t sim_moisture = (phase < 40) ? 24 : 68;
+                int32_t sim_water = (phase >= 100) ? 8 : 75;
+                publish_input(sim_moisture, sim_water, sim_sample_id, now_ns());
+            }
             continue;
         }
         if (coid < 0) {
@@ -164,9 +196,15 @@ static void *input_worker(void *arg) {
             perror("[IPC] telemetry MsgSend"); name_close(coid); coid = -1; continue;
         }
         if (reply.status == IPC_SUCCESS && reply.sequence == req.sequence && reply.sensor_valid &&
-            reply.soil_moisture >= 0 && reply.soil_moisture <= 100 &&
-            reply.water_level >= 0 && reply.water_level <= 100) {
-            publish_input(reply.soil_moisture, reply.water_level);
+            reply.soil_moisture >= MOISTURE_MIN && reply.soil_moisture <= MOISTURE_MAX &&
+            reply.water_level >= WATER_LEVEL_MIN && reply.water_level <= WATER_LEVEL_MAX) {
+            if (!publish_input(reply.soil_moisture, reply.water_level,
+                               reply.sensor_sample_id, reply.sensor_sample_ns) &&
+                reply.sensor_sample_id != last_logged_stale_id) {
+                last_logged_stale_id = reply.sensor_sample_id;
+                printf("[IPC] Ignoring cached/stale sensor_sample_id=%llu\n",
+                       (unsigned long long)reply.sensor_sample_id);
+            }
         } else {
             printf("[IPC] telemetry unavailable: status=%d sensor_valid=%d\n", reply.status, reply.sensor_valid);
         }
@@ -174,6 +212,7 @@ static void *input_worker(void *arg) {
     if (coid >= 0) name_close(coid);
     return NULL;
 }
+
 static void *status_worker(void *arg) {
     (void)arg;
     unsigned seen = 0;
@@ -211,6 +250,7 @@ static void *status_worker(void *arg) {
     if (coid >= 0) name_close(coid);
     return NULL;
 }
+
 static void start_thread(pthread_t *tid, void *(*fn)(void *), int priority) {
     pthread_attr_t attr;
     struct sched_param p = { .sched_priority = priority };
@@ -221,6 +261,7 @@ static void start_thread(pthread_t *tid, void *(*fn)(void *), int priority) {
     check(pthread_create(tid, &attr, fn, NULL), "pthread_create (check QNX scheduling permissions)");
     check(pthread_attr_destroy(&attr), "attr_destroy");
 }
+
 int main(int argc, char **argv) {
     unsigned duration = 30;
     if (argc > 4 || (argc > 1 && strcmp(argv[1], "standalone") && strcmp(argv[1], "connected")) ||
