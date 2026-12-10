@@ -10,8 +10,9 @@
 #define BROKER_ATTACH_NAME "irrigation_broker"
 #define SERVER_NAME BROKER_ATTACH_NAME
 
-#define IPC_PROTOCOL_VERSION 1
+#define IPC_PROTOCOL_VERSION 2
 #define AUTH_TOKEN_SIZE 64
+#define SENSOR_STALE_MS 2500
 
 /* Message types */
 #define MSG_SENSOR_DATA       0x1001
@@ -119,10 +120,13 @@ typedef struct {
 /* Aggregated telemetry response */
 typedef struct {
     int32_t status;
-    uint32_t sequence;
+    uint32_t sequence; /* Echoed telemetry request sequence. */
 
     int32_t sensor_valid;
     int32_t actuator_valid;
+
+    uint64_t sensor_sample_id; /* Assigned by the broker. */
+    uint64_t sensor_sample_ns; /* Broker receipt time on CLOCK_MONOTONIC. */
 
     int32_t soil_moisture;
     int32_t temperature;
@@ -156,4 +160,3 @@ static inline uint32_t ipc_crc32(const void *data, size_t length)
     ipc_crc32(&(packet), offsetof(packet_type, checksum))
 
 #endif
-

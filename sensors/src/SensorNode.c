@@ -31,12 +31,32 @@ static unsigned misses;
 static int moisture = 75;
 static int coid = -1;
 static const char *token;
-static uint32_t sequence;
+static uint32_t sequence, sensor_tick;
 
 static double elapsed(struct timespec a, struct timespec b) {
     return (b.tv_sec-a.tv_sec)*1000.0+(b.tv_nsec-a.tv_nsec)/1000000.0;
 }
 static SensorData generate(void) {
+    static unsigned scenario_tick = 0;
+
+    if (getenv("IRRIGATION_TEST_SCENARIOS")) {
+        unsigned phase = (scenario_tick++ / 8) % 4;
+
+        switch (phase) {
+            case 0:
+                puts("[SCENARIO] Normal moisture");
+                return (SensorData){75, 28, 60, 80};
+            case 1:
+                puts("[SCENARIO] Dry soil");
+                return (SensorData){20, 30, 55, 80};
+            case 2:
+                puts("[SCENARIO] Low water");
+                return (SensorData){20, 30, 55, 5};
+            default:
+                puts("[SCENARIO] Moisture recovered");
+                return (SensorData){80, 28, 60, 80};
+        }
+    }
     /* Simulated drying and periodic refill, not actual pump feedback. */
     moisture -= 1 + rand()%2;
     if (moisture < 25) moisture = 75;
@@ -57,6 +77,60 @@ static int valid(SensorData d) {
            d.humidity>=HUMIDITY_MIN && d.humidity<=HUMIDITY_MAX &&
            d.water_level>=WATER_LEVEL_MIN && d.water_level<=WATER_LEVEL_MAX;
 }
+static void notify_anomaly(void) {
+    if (!token) return;
+
+    if (coid < 0)
+        coid = name_open(BROKER_ATTACH_NAME, 0);
+
+    if (coid < 0) {
+        perror("[PULSE] name_open");
+        return;
+    }
+
+    ipc_request_t req = {0};
+    ipc_reply_t reply = {0};
+
+    req.type = MSG_HEARTBEAT;
+    req.version = IPC_PROTOCOL_VERSION;
+    req.sequence = ++sequence;
+    req.sender_role = ROLE_SENSOR;
+
+    snprintf(req.auth_token,
+             sizeof req.auth_token, "%s", token);
+
+    req.checksum = IPC_CHECKSUM(req, ipc_request_t);
+
+    uint64_t timeout = 200000000ULL;
+
+    if (TimerTimeout(CLOCK_MONOTONIC,
+                     _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY,
+                     NULL, &timeout, NULL) == -1)
+        return;
+
+    if (MsgSend(coid, &req, sizeof req,
+                &reply, sizeof reply) == -1) {
+        perror("[HEARTBEAT]");
+        name_close(coid);
+        coid = -1;
+        return;
+    }
+
+    if (reply.status != IPC_SUCCESS ||
+        reply.sequence != req.sequence) {
+        puts("[HEARTBEAT] Authentication rejected");
+        return;
+    }
+
+    if (MsgSendPulse(coid, -1,
+                     PULSE_SENSOR_ANOMALY,
+                     (int)sensor_tick) == -1) {
+        perror("[PULSE] anomaly notification failed");
+    } else {
+        puts("[PULSE] Sensor anomaly notification sent");
+    }
+}
+
 static void publish(SensorData d) {
     if (!token) return;
     if (coid<0) coid=name_open(BROKER_ATTACH_NAME,0);
@@ -136,13 +210,13 @@ int main(int argc,char **argv) {
         int sig; if(sigwait(&signals,&sig)) break;
         if(sig!=SIGUSR1) break;
         int overrun=timer_getoverrun(timer); if(overrun<0) overrun=0;
-        SensorData d=generate(); int ok=valid(d);
+        sensor_tick++; SensorData d=generate(); int ok=valid(d);
         pthread_mutex_lock(&lock);
         if(ok) { accepted++; if(count==BUFFER_SIZE) overwritten++; else count++; buffer[head]=d; head=(head+1)%BUFFER_SIZE; }
         else rejected++;
         pthread_mutex_unlock(&lock);
         printf("[%s] moisture=%d%% temp=%dC humidity=%d%% water=%d%%\n",ok?"VALID":"ANOMALY",d.soil_moisture,d.temperature,d.humidity,d.water_level);
-        if(ok) publish(d);
+        if(ok) publish(d); else notify_anomaly();
         struct timespec end; clock_gettime(CLOCK_MONOTONIC,&end);
         double ms=elapsed(release,end);
         pthread_mutex_lock(&lock);
@@ -156,4 +230,3 @@ int main(int argc,char **argv) {
     if(coid>=0) name_close(coid);
     return 0;
 }
-
