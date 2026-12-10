@@ -1,0 +1,11 @@
+type irrigation_broker_t;
+type irrigation_sensor_t;
+type irrigation_actuator_t;
+type irrigation_analytics_t;
+type irrigation_untrusted_t;
+
+allow_attach irrigation_broker_t /dev/name/local/irrigation_broker;
+
+allow irrigation_sensor_t irrigation_broker_t:channel connect;
+allow irrigation_actuator_t irrigation_broker_t:channel connect;
+allow irrigation_analytics_t irrigation_broker_t:channel connect;
